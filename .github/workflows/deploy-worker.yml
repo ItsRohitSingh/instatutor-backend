@@ -3,7 +3,7 @@ name: Deploy InstaTutor Worker
 on:
   push:
     branches:
-      - main
+      - master
     paths:
       - 'src/**'
       - 'wrangler.jsonc'
