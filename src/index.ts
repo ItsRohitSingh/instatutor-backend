@@ -45,6 +45,80 @@ const MAX_REQUEST_BYTES = 256_000;
 const MAX_SOURCE_LENGTH = 100_000;
 const MAX_CHAT_MESSAGES = 40;
 const MAX_CHAT_LENGTH = 50_000;
+const STUDY_SESSION_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    title: { type: 'STRING' },
+    summary: { type: 'STRING' },
+    conceptMap: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          id: { type: 'STRING' },
+          label: { type: 'STRING' },
+          description: { type: 'STRING' },
+          children: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                id: { type: 'STRING' },
+                label: { type: 'STRING' },
+                description: { type: 'STRING' },
+                children: {
+                  type: 'ARRAY',
+                  items: {
+                    type: 'OBJECT',
+                    properties: {
+                      id: { type: 'STRING' },
+                      label: { type: 'STRING' },
+                      description: { type: 'STRING' }
+                    },
+                    required: ['id', 'label', 'description']
+                  }
+                }
+              },
+              required: ['id', 'label', 'description']
+            }
+          }
+        },
+        required: ['id', 'label', 'description']
+      }
+    },
+    flashcards: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          id: { type: 'STRING' },
+          front: { type: 'STRING' },
+          back: { type: 'STRING' },
+          category: { type: 'STRING' }
+        },
+        required: ['id', 'front', 'back', 'category']
+      }
+    },
+    quizQuestions: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          id: { type: 'STRING' },
+          question: { type: 'STRING' },
+          options: {
+            type: 'ARRAY',
+            items: { type: 'STRING' }
+          },
+          correctIndex: { type: 'INTEGER' },
+          explanation: { type: 'STRING' }
+        },
+        required: ['id', 'question', 'options', 'correctIndex', 'explanation']
+      }
+    }
+  },
+  required: ['title', 'summary', 'conceptMap', 'flashcards', 'quizQuestions']
+} as const;
 
 const STUDY_SESSION_SYSTEM_PROMPT = `You are InstaTutor, an elite educational architect specializing in cognitive science, micro-learning, and structured pedagogy.
 Analyze the user's provided input ({{SOURCE_LABEL}}) and construct an interactive micro-learning study session.
@@ -312,14 +386,15 @@ async function callGemini(
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: {
       temperature: 0.4,
-      maxOutputTokens: 4000
+      maxOutputTokens: 8192
     }
   };
 
   if (jsonMode) {
     body.generationConfig = {
       ...(body.generationConfig as Record<string, unknown>),
-      responseMimeType: 'application/json'
+      responseMimeType: 'application/json',
+      responseSchema: STUDY_SESSION_RESPONSE_SCHEMA
     };
   }
 
@@ -371,7 +446,16 @@ async function callGemini(
     throw new HttpError(502, 'Gemini returned an unexpected response.');
   }
   const candidate = data.candidates[0];
-  if (!isRecord(candidate) || !isRecord(candidate.content) || !Array.isArray(candidate.content.parts)) {
+  if (!isRecord(candidate)) {
+    throw new HttpError(502, 'Gemini returned an empty response.');
+  }
+  if (candidate.finishReason === 'MAX_TOKENS') {
+    throw new HttpError(502, 'Gemini response was truncated. Reduce the input length and try again.');
+  }
+  if (typeof candidate.finishReason === 'string' && candidate.finishReason !== 'STOP') {
+    throw new HttpError(502, `Gemini stopped without a complete response (${candidate.finishReason}).`);
+  }
+  if (!isRecord(candidate.content) || !Array.isArray(candidate.content.parts)) {
     throw new HttpError(502, 'Gemini returned an empty response.');
   }
 
