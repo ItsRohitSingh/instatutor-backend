@@ -398,6 +398,19 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
   }
 
   const url = new URL(request.url);
+  if (request.method === 'GET' && url.pathname === '/') {
+    return jsonResponse(request, env, {
+      service: 'InstaTutor API',
+      status: 'ok',
+      endpoints: [
+        'GET /health',
+        'POST /api/test',
+        'POST /api/generate',
+        'POST /api/chat'
+      ]
+    });
+  }
+
   if (request.method === 'GET' && url.pathname === '/health') {
     return jsonResponse(request, env, { status: 'ok' });
   }
